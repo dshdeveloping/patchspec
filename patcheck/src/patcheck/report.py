@@ -23,6 +23,43 @@ def _off(r):
     return f"0x{r['offset']:x}" if r.get("offset") is not None else "-"
 
 
+def annotate_rva(rep: dict, engine, data: bytes) -> dict:
+    """目标若是 PE，给每条补丁补上 rva，让 Windows 用户在 CI 报告里直接看到 RVA。
+
+    为什么必须补：Windows 上反汇编器（IDA / x64dbg / Cheat Engine）显示的都是 RVA 或 VA，
+    补丁落地要的是文件偏移。只在报告里给偏移，用户还得回去查节表——坐标系问题没被解决。
+
+    spec 里写了 rva 时内核已经给出 patches[i].rva，这里不重复算；
+    写的是 expect（文件偏移）时，才用节表反算一次，方便用户在新版本里对照反汇编器。
+
+    这是坐标换算，不是判定：不改 status、不改 exit_code、不改 counts。
+    """
+    if any(r.get("rva") is not None for r in rep.get("patches", [])):
+        return rep
+    try:
+        secs = engine.pe_sections(data)
+    except Exception:
+        return rep
+    if not secs:
+        return rep
+    for r in rep.get("patches", []):
+        for key, out_key in (("offset", "rva"), ("nearest", "nearest_rva")):
+            v = r.get(key)
+            if v is not None:
+                try:
+                    r[out_key] = engine.file_to_rva(secs, v)
+                except Exception:
+                    pass
+    return rep
+
+
+def _rva_note(r: dict) -> str:
+    rva = r.get("rva")
+    if rva is None:
+        return ""
+    return f" (rva 0x{rva:x})"
+
+
 def text(rep: dict, spec_name: str, strict_drift: bool = False) -> str:
     w = max([len(p["id"]) for p in rep["patches"]] + [8])
     head = f"spec {spec_name}  target sha256 {rep['target_sha256'][:16]}"
@@ -43,7 +80,7 @@ def text(rep: dict, spec_name: str, strict_drift: bool = False) -> str:
         elif st == "applied":
             extra = f"  {_off(r)}"
         notes = f"  # {r['reason']}" if r.get("reason") else ""
-        lines.append(f"  {st:<9} {r['id']:<{w}} {_off(r)}{extra}{notes}")
+        lines.append(f"  {st:<9} {r['id']:<{w}} {_off(r)}{_rva_note(r)}{extra}{notes}")
     c = rep["counts"]
     parts = [f"{k}={c[k]}" for k in ("ok", "drifted", "ambiguous", "applied", "lost") if c.get(k)]
     # 这里打印的是「真实进程退出码」，由 cli 传入；不再打印内核的码，避免与 rc 不一致
@@ -79,7 +116,8 @@ def junit(rep: dict, suite: str, rc: int) -> str:
     cases, fails, skips = [], 0, 0
     for r in rep["patches"]:
         st = r["status"]
-        detail = f"{st} @ {_off(r)}" + (f" {r['reason']}" if r.get("reason") else "")
+        detail = (f"{st} @ {_off(r)}" + _rva_note(r)
+                  + (f" {r['reason']}" if r.get("reason") else ""))
         if st == "drifted":
             detail += f" delta {r.get('delta', 0):+d}"
 
@@ -139,12 +177,14 @@ def sarif(rep: dict, spec_name: str, spec_uri: str, target_uri: str) -> str:
             "results": [{
                 "ruleId": f"patch/{r['status']}",
                 "level": _LEVEL.get(r["status"], "error"),
-                "message": {"text": f"{r['id']}: {r['status']}" + (f" — {r['reason']}" if r.get("reason") else "")},
+                "message": {"text": f"{r['id']}: {r['status']} @ {_off(r)}{_rva_note(r)}"
+                                   + (f" — {r['reason']}" if r.get("reason") else "")},
                 "locations": [{"physicalLocation": {
                     "artifactLocation": {"uri": spec_uri},
                     "region": {"startLine": _line_of(spec_uri, r["id"])}}}],
                 "properties": {"patchId": r["id"], "target": target_uri,
-                               "offset": r.get("offset"), "delta": r.get("delta")},
+                               "offset": r.get("offset"), "delta": r.get("delta"),
+                               "rva": r.get("rva")},
             } for r in rep["patches"] if r["status"] in ("drifted", "ambiguous", "lost")],
         }],
     }

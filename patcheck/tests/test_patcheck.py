@@ -261,6 +261,66 @@ class TestRealArm64Corpus(unittest.TestCase):
         self.assertEqual(len(results), 2, "两条 drifted 都该进 SARIF")
         self.assertIn("::warning", out)
 
+PE_DIR = CORPUS / "win"
+PE_SPEC = PE_DIR / "minicheck-pe.spec.json"
+PE_W11 = PE_DIR / "w11-gcc-O2.dll"
+
+
+@unittest.skipUnless(PE_SPEC.is_file() and PE_W11.is_file(),
+                     "PE 语料缺失（在 A-line/corpus/win 跑 build.sh）")
+class RvaAnnotation(unittest.TestCase):
+    """JUnit / SARIF 必须带出 RVA，否则 Windows 用户在 CI 报告里只看到文件偏移，
+    还得回去查节表——坐标系问题等于没解决。
+
+    反过来的那条同样要钉住：ELF 目标绝不能出现 RVA，把偏移伪装成 RVA 比不给更糟。
+    """
+
+    def test_pe_junit_carries_rva(self):
+        tmp = Path(tempfile.mkdtemp())
+        rc, out, _ = run_cli("check", str(PE_SPEC), "--target", str(PE_W11),
+                             "--ignore-hash", "--junit", str(tmp / "p.xml"))
+        self.assertEqual(rc, 1)
+        xml = (tmp / "p.xml").read_text(encoding="utf-8")
+        # 文件偏移 0x9f4 在 .text 里对应 RVA 0x13f4
+        self.assertIn("rva 0x13f4", xml, "JUnit 没带 RVA，Windows 用户看不到反汇编器上的地址")
+        self.assertIn("0x9f4", xml)
+
+    def test_pe_sarif_carries_rva(self):
+        tmp = Path(tempfile.mkdtemp())
+        rc, out, _ = run_cli("check", str(PE_SPEC), "--target", str(PE_W11),
+                             "--ignore-hash", "--sarif", str(tmp / "p.sarif"))
+        self.assertEqual(rc, 1)
+        sarif = json.loads((tmp / "p.sarif").read_text(encoding="utf-8"))
+        props = sarif["runs"][0]["results"][0]["properties"]
+        self.assertEqual(props["offset"], 0x9F4)
+        self.assertEqual(props["rva"], 0x13F4)
+
+    def test_elf_never_gets_rva(self):
+        tmp = Path(tempfile.mkdtemp())
+        rc, out, _ = run_cli("check", str(SPEC), "--target", str(V11),
+                             "--ignore-hash", "--junit", str(tmp / "e.xml"),
+                             "--sarif", str(tmp / "e.sarif"))
+        self.assertEqual(rc, 1)
+        self.assertNotIn("rva", (tmp / "e.xml").read_text(encoding="utf-8"),
+                         "ELF 目标不该出现 RVA —— 那是把文件偏移伪装成虚拟地址")
+        sarif = json.loads((tmp / "e.sarif").read_text(encoding="utf-8"))
+        self.assertEqual([r["properties"]["rva"] for r in sarif["runs"][0]["results"]],
+                         [None, None])
+
+    def test_rva_annotation_does_not_change_verdict(self):
+        """坐标标注只加字段，不许动判定：这是整个红线的延伸。"""
+        sp_engine = engine.load_patchspec()
+        sp = engine.Spec(PE_SPEC, sp_engine)
+        data = PE_W11.read_bytes()
+        rep = sp.check(data, ignore_hash=True)
+        rc_before = engine.resolve_exit(rep)
+        rep2 = report.annotate_rva(rep, sp_engine, data)
+        self.assertEqual(engine.resolve_exit(rep2), rc_before, "标 RVA 不许改退出码")
+        self.assertEqual(rep2["counts"], rep["counts"], "标 RVA 不许改计数")
+        self.assertEqual([r["status"] for r in rep2["patches"]],
+                         [r["status"] for r in rep["patches"]], "标 RVA 不许改判定")
+
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

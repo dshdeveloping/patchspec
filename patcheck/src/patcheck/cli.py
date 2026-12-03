@@ -31,6 +31,9 @@ def cmd_check(a) -> int:
         return 5
 
     rep = sp.check(data, ignore_hash=a.ignore_hash)
+    # 坐标换算：PE 目标补上 rva，让 Windows 用户在 CI 报告里直接看到反汇编器上的地址。
+    # 只标注，不动判定。
+    report.annotate_rva(rep, eng, data)
     rc = engine.resolve_exit(rep, strict_drift=a.strict_drift,
                              max_severity=a.max_severity)
 

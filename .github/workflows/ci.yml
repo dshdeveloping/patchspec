@@ -49,9 +49,10 @@ jobs:
           export PYTHONPATH="$GITHUB_WORKSPACE/patcheck/src"
           python3 -m patcheck check minicheck.spec.json --target v11-gcc-O2.so \
             --ignore-hash --junit "$GITHUB_WORKSPACE/out/drift.xml" > /dev/null || true
-          python3 - <<'PY'
+          # 路径必须显式传进去：这一步的 cwd 是 A-line/corpus，而报告写在仓库根的 out/
+          python3 - "$GITHUB_WORKSPACE/out/drift.xml" <<'PY'
           import re, sys, pathlib
-          x = pathlib.Path("out/drift.xml").read_text()
+          x = pathlib.Path(sys.argv[1]).read_text()
           failures = int(re.search(r'failures="(\d+)"', x).group(1))
           cases = int(re.search(r'tests="(\d+)"', x).group(1))
           print("tests=%d failures=%d" % (cases, failures))
