@@ -6,3 +6,9 @@ out/
 bytepin/tests/_tmp/
 *.bak
 *.patched.so
+
+# 内部材料，不发布
+HANDOFF*.md
+HANDOFF-A线.md
+proposals/
+examples/
