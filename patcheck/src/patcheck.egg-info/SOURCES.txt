@@ -1,0 +1,11 @@
+pyproject.toml
+src/patcheck/__init__.py
+src/patcheck/__main__.py
+src/patcheck/cli.py
+src/patcheck/engine.py
+src/patcheck/report.py
+src/patcheck.egg-info/PKG-INFO
+src/patcheck.egg-info/SOURCES.txt
+src/patcheck.egg-info/dependency_links.txt
+src/patcheck.egg-info/entry_points.txt
+src/patcheck.egg-info/top_level.txt

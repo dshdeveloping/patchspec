@@ -1,0 +1,5 @@
+Metadata-Version: 2.4
+Name: patcheck
+Version: 0.3.0
+Summary: 补丁表的 CI 出口层：JUnit / GitHub 注解 / SARIF / relocate（判定来自 patchspec）
+Requires-Python: >=3.9

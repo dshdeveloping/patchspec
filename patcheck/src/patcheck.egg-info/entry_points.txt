@@ -1,0 +1,2 @@
+[console_scripts]
+patcheck = patcheck.cli:main

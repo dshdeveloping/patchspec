@@ -1,0 +1,67 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 内核单测
+        run: python3 -m unittest discover -s patchspec/tests -v
+
+      - name: 对拍件自测（第二实现，必须与内核给同一判定）
+        run: cd bytepin && python3 tests/run_tests.py
+
+      - name: 真实 ELF 回归矩阵
+        run: python3 tools/run_matrix.py
+
+      - name: 红线 —— 出口层不得出现任何匹配逻辑
+        run: |
+          if grep -rnE "def (find_hits|run_check|parse_pattern|apply_spec)" patcheck/; then
+            echo "patcheck/ 里出现了判定实现：这是第四份内核，拒绝合并" >&2
+            exit 1
+          fi
+          echo "clean"
+
+      - name: 出口层回归（P0/P1 护栏）
+        run: |
+          cd patcheck && python3 -m unittest discover -s tests
+
+      - name: 出口层在真语料上跑一遍（JUnit + SARIF）
+        run: |
+          cd A-line/corpus
+          export PYTHONPATH="$GITHUB_WORKSPACE/patcheck/src"
+          python3 -m patcheck check minicheck.spec.json --target v1-gcc-O2.so \
+            --junit "$GITHUB_WORKSPACE/out/junit.xml" \
+            --sarif "$GITHUB_WORKSPACE/out/report.sarif" || true
+
+      - name: JUnit 语义 —— drifted 必须算失败，否则 CI 会放行漂移补丁
+        run: |
+          cd A-line/corpus
+          export PYTHONPATH="$GITHUB_WORKSPACE/patcheck/src"
+          python3 -m patcheck check minicheck.spec.json --target v11-gcc-O2.so \
+            --ignore-hash --junit "$GITHUB_WORKSPACE/out/drift.xml" > /dev/null || true
+          python3 - <<'PY'
+          import re, sys, pathlib
+          x = pathlib.Path("out/drift.xml").read_text()
+          failures = int(re.search(r'failures="(\d+)"', x).group(1))
+          cases = int(re.search(r'tests="(\d+)"', x).group(1))
+          print("tests=%d failures=%d" % (cases, failures))
+          if cases != 2 or failures != 2:
+              sys.exit("drifted 未在 JUnit 里标成失败：CI 会放行漂移补丁")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports
+          path: out/
+          if-no-files-found: ignore

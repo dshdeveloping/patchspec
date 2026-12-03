@@ -1,0 +1,26 @@
+{
+  "name": "minicheck-ambig-aarch64",
+  "note": "歧义路径的真实语料覆盖。aarch64 的 nop（1f2003d5）在真实 so 里有 12 处，短签名无上下文必然 ambiguous；第二条用前后各 8 字节上下文收紧到唯一命中。两条 old 字节完全相同，唯一区别是有没有 before/after——这就是「上下文是消歧的唯一手段」的可执行证明。",
+  "target": {
+    "path": "v1-gcc-O2.so",
+    "sha256": "2c3495957b71db05abf4b7423836cc632c4fbde037e05855d3797cb75b7e9aa9"
+  },
+  "patches": [
+    {
+      "id": "nop-no-context-ambiguous",
+      "desc": "nop 无上下文：v1 里 12 处命中，expect 恰好命中也不得自动应用",
+      "old": "1f2003d5",
+      "new": "000080d2",
+      "expect": 1120
+    },
+    {
+      "id": "nop-with-context-unique",
+      "desc": "同字节 + before/after 各 8 字节 -> 唯一命中 0x54c",
+      "old": "1f2003d5",
+      "new": "000080d2",
+      "before": "00021fd6c0035fd6",
+      "after": "3f2303d5fd7bbea9",
+      "expect": 1356
+    }
+  ]
+}

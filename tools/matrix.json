@@ -1,0 +1,142 @@
+{
+  "spec": "A-line/corpus/minicheck.spec.json",
+  "note": "期望值由 2026-12-04 在 gcc 13.3 / clang 18.1 产出的真实 aarch64 ELF 上实测得到；任何一位维护者重跑 tools/run_matrix.py 都应得到同一组结果。改语料或改内核后如果对不上，先判断是内核退化了还是补丁本就该失效，再决定改代码还是 --update。",
+  "cases": [
+    {
+      "name": "v1 基线 (gcc -O2)",
+      "spec": "A-line/corpus/minicheck.spec.json",
+      "target": "A-line/corpus/v1-gcc-O2.so",
+      "ignore_hash": true,
+      "expect": {
+        "statuses": {
+          "clamp-4096-to-8192": "ok",
+          "verify-minlen-8-to-4": "ok"
+        },
+        "deltas": {},
+        "rc": 0
+      }
+    },
+    {
+      "name": "v1.1 同编译器同 -O2，改源码一行",
+      "spec": "A-line/corpus/minicheck.spec.json",
+      "target": "A-line/corpus/v1.1-gcc-O2.so",
+      "ignore_hash": true,
+      "expect": {
+        "statuses": {
+          "clamp-4096-to-8192": "ok",
+          "verify-minlen-8-to-4": "ok"
+        },
+        "deltas": {},
+        "rc": 0
+      }
+    },
+    {
+      "name": "v11 同 -O2，源码加一段逻辑（主打场景）",
+      "spec": "A-line/corpus/minicheck.spec.json",
+      "target": "A-line/corpus/v11-gcc-O2.so",
+      "ignore_hash": true,
+      "expect": {
+        "statuses": {
+          "clamp-4096-to-8192": "drifted",
+          "verify-minlen-8-to-4": "drifted"
+        },
+        "deltas": {
+          "clamp-4096-to-8192": 48,
+          "verify-minlen-8-to-4": 48
+        },
+        "rc": 1
+      }
+    },
+    {
+      "name": "v2b 优化级别 -O2 -> -O1",
+      "spec": "A-line/corpus/minicheck.spec.json",
+      "target": "A-line/corpus/v2b-gcc-O1.so",
+      "ignore_hash": true,
+      "expect": {
+        "statuses": {
+          "clamp-4096-to-8192": "drifted",
+          "verify-minlen-8-to-4": "drifted"
+        },
+        "deltas": {
+          "clamp-4096-to-8192": 136,
+          "verify-minlen-8-to-4": 140
+        },
+        "rc": 1
+      }
+    },
+    {
+      "name": "v2 优化级别 -O2 -> -O0（已知边界：签名失效）",
+      "spec": "A-line/corpus/minicheck.spec.json",
+      "target": "A-line/corpus/v2-gcc-O0.so",
+      "ignore_hash": true,
+      "expect": {
+        "statuses": {
+          "clamp-4096-to-8192": "lost",
+          "verify-minlen-8-to-4": "lost"
+        },
+        "deltas": {},
+        "rc": 2
+      }
+    },
+    {
+      "name": "v3 换编译器 gcc -> clang（单条失效）",
+      "spec": "A-line/corpus/minicheck.spec.json",
+      "target": "A-line/corpus/v3-clang-O2.so",
+      "ignore_hash": true,
+      "expect": {
+        "statuses": {
+          "clamp-4096-to-8192": "drifted",
+          "verify-minlen-8-to-4": "lost"
+        },
+        "deltas": {
+          "clamp-4096-to-8192": 56
+        },
+        "rc": 2
+      }
+    },
+    {
+      "name": "版本门：sha256 不符应报 rc=3",
+      "spec": "A-line/corpus/minicheck.spec.json",
+      "target": "A-line/corpus/v2b-gcc-O1.so",
+      "ignore_hash": false,
+      "expect": {
+        "statuses": {
+          "clamp-4096-to-8192": "drifted",
+          "verify-minlen-8-to-4": "drifted"
+        },
+        "deltas": {},
+        "rc": 3
+      }
+    },
+    {
+      "name": "v1 歧义路径：无上下文的 nop 必然 ambiguous（12 处命中）",
+      "spec": "A-line/corpus/minicheck-ambig.spec.json",
+      "target": "A-line/corpus/v1-gcc-O2.so",
+      "ignore_hash": true,
+      "expect": {
+        "statuses": {
+          "nop-no-context-ambiguous": "ambiguous",
+          "nop-with-context-unique": "ok"
+        },
+        "deltas": {},
+        "rc": 1
+      }
+    },
+    {
+      "name": "v11 歧义 vs 消歧：同字节，加 before/after 后唯一命中并漂移 +48",
+      "spec": "A-line/corpus/minicheck-ambig.spec.json",
+      "target": "A-line/corpus/v11-gcc-O2.so",
+      "ignore_hash": true,
+      "expect": {
+        "statuses": {
+          "nop-no-context-ambiguous": "ambiguous",
+          "nop-with-context-unique": "drifted"
+        },
+        "deltas": {
+          "nop-with-context-unique": 48
+        },
+        "rc": 1
+      }
+    }
+  ]
+}

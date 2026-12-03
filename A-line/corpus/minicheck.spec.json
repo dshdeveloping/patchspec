@@ -1,0 +1,24 @@
+{
+  "name": "minicheck-real-elf-aarch64",
+  "note": "语料为真实 aarch64 ELF64 编译产物（gcc 13.3 / clang 18.1）。v11 = 同编译器同 -O2，仅源码新增一段逻辑，用于验证最真实的升级形态。",
+  "target": {
+    "path": "v1-gcc-O2.so",
+    "sha256": "2c3495957b71db05abf4b7423836cc632c4fbde037e05855d3797cb75b7e9aa9"
+  },
+  "patches": [
+    {
+      "id": "clamp-4096-to-8192",
+      "desc": "cmp w1,#0x1,lsl#12 -> #0x2（上限 4096->8192）",
+      "old": "3f044071",
+      "new": "3f084071",
+      "expect": 1460
+    },
+    {
+      "id": "verify-minlen-8-to-4",
+      "desc": "cmp w1,#0x7 -> #0x3（最小长度 8->4）",
+      "old": "3f1c0071",
+      "new": "3f0c0071",
+      "expect": 1556
+    }
+  ]
+}

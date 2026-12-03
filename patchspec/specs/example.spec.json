@@ -1,0 +1,33 @@
+{
+  "name": "example-fix-null-deref",
+  "note": "示例：一个私有 so 里两处补丁，配 context 与 offset_hint。真实项目请把 target.path 指向二进制。",
+  "target": {
+    "path": "../fixtures/libsample-v1.so",
+    "sha256": "a2c9e4c5a191340340167eb07377cefb58f98fd55d96ad055ff4fba0e0e1ddb7"
+  },
+  "patches": [
+    {
+      "id": "parse-null-check",
+      "desc": "把 mov rax,rbx 换成 xor eax,eax + nop",
+      "orig": "4889d8",
+      "patched": "31c090"
+    },
+    {
+      "id": "len-clamp",
+      "desc": "把比较改成无符号上限比较",
+      "orig": "4883f801",
+      "patched": "4883f8ff",
+      "offset_hint": 8192,
+      "context": {
+        "pre": "554889e5",
+        "post": "7405"
+      }
+    },
+    {
+      "id": "already-patched-example",
+      "desc": "演示 applied 状态（目标里已经是新字节）",
+      "orig": "90e9",
+      "patched": "9090"
+    }
+  ]
+}
