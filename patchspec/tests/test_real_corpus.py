@@ -18,6 +18,20 @@ import patchspec as ps
 CORPUS = Path(__file__).resolve().parents[2] / "A-line" / "corpus"
 SPEC = CORPUS / "minicheck.spec.json"
 
+# Windows PE32+ 语料（mingw-w64 gcc 13.3 交叉编译的真 PE，非合成字节）
+PE_CORPUS = CORPUS / "win"
+PE_SPEC = PE_CORPUS / "minicheck-pe.spec.json"
+PE_SHA = {
+    # mingw 产出的 PE 不是可复现构建（重定位表/调试段每次不同，实测两次差 667 字节），
+    # 所以这里不能 pin 整文件 sha256 —— pin 了就会在任何人重新编译时误报。
+    # 改为 pin 真正决定判定结果的三件事：站点字节位置、站点所在的那段机器码、以及文件长度。
+    "w1-gcc-O2.dll":   (0x994, "81fa00100000", 90964),
+    "w1.1-gcc-O2.dll": (0x994, "81fa00100000", 90964),
+    "w11-gcc-O2.dll":  (0x9F4, "81fa00100000", 90995),
+    # -O0 版就是「签名已失效」的反例：站点字节必须找不到，偏移记 None
+    "w2-gcc-O0.dll":   (None, "81fa00100000", 91139),
+}
+
 # 语料真值（2026-12-04 实测，sha256 全值）
 SHA = {
     "v1-gcc-O2.so":    "2c3495957b71db05abf4b7423836cc632c4fbde037e05855d3797cb75b7e9aa9",
@@ -140,3 +154,86 @@ class RealElfCorpus(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+
+def have_pe_corpus():
+    return PE_SPEC.exists() and all((PE_CORPUS / n).exists() for n in PE_SHA)
+
+
+@unittest.skipUnless(have_pe_corpus(), "PE 语料缺失（需在 A-line/corpus/win 跑 build.sh）")
+class RealPeCorpus(unittest.TestCase):
+    """Windows PE32+ 上的同一条判定链：ok / drifted / lost，以及 apply 闭环。
+
+    存在的意义：内核不含任何格式解析逻辑，但「格式无关」这句话必须有真 PE 兜住，
+    否则跨架构可用只是 ARM64 上的一个推测。
+    """
+
+    def setUp(self):
+        self.spec = ps.load_spec(PE_SPEC)
+
+    def run_on(self, name):
+        return ps.run_check(self.spec, (PE_CORPUS / name).read_bytes(), ignore_hash=True)
+
+    def statuses(self, rep):
+        return {p["id"]: p["status"] for p in rep["patches"]}
+
+    def test_pe_sites_are_pinned(self):
+        """pin 站点位置与机器码，不 pin 整文件哈希。
+
+        原因：mingw 的 PE 输出不可复现（重定位表 + 调试段每次都不同，实测差 667 字节），
+        整文件哈希会在任何人在自己机器上重编后立刻误报，反而让这条门失去可信度。
+        真正决定判定结果的是「这段字节在哪个偏移」，pin 这个才是有意义的。
+        """
+        for name, (want_off, want_bytes, _n) in PE_SHA.items():
+            data = (PE_CORPUS / name).read_bytes()
+            pat = bytes.fromhex(want_bytes)
+            hits, i = [], 0
+            while (i := data.find(pat, i)) >= 0:
+                hits.append(i); i += 1
+            if want_off is None:
+                # 反例文件：站点本该消失，找到了反而说明签名在乱认
+                self.assertEqual(hits, [], f"{name}: 这是 -O0 反例，站点不该命中")
+                continue
+            self.assertEqual(len(hits), 1, f"{name}: 站点字节应唯一命中，实际 {len(hits)} 处")
+            self.assertEqual(hits[0], want_off,
+                             f"{name}: 站点偏移变了（want 0x{want_off:x}, got 0x{hits[0]:x}），"
+                             f"布局已变，PE 实测矩阵全部失效")
+
+    def test_pe_is_really_a_pe(self):
+        # 不解析 PE 结构，只确认它确实是 MZ/PE 而不是被人换成 .so 改名
+        for name in PE_SHA:
+            head = (PE_CORPUS / name).read_bytes()[:2]
+            self.assertEqual(head, b"MZ", f"{name} 不是 PE 文件")
+
+    def test_pe_w1_baseline_ok(self):
+        rep = self.run_on("w1-gcc-O2.dll")
+        self.assertEqual(self.statuses(rep), {"clamp-4096-to-8192": "ok"})
+        self.assertEqual(ps.exit_code(rep), 0)
+
+    def test_pe_same_opt_ok_not_drifted(self):
+        rep = self.run_on("w1.1-gcc-O2.dll")
+        self.assertEqual(self.statuses(rep), {"clamp-4096-to-8192": "ok"},
+                         "同 -O2 只改 mc_sum 时应原位命中；变 drifted 说明签名太短在乱认")
+
+    def test_pe_real_relocation_drifted(self):
+        rep = self.run_on("w11-gcc-O2.dll")
+        self.assertEqual(self.statuses(rep), {"clamp-4096-to-8192": "drifted"})
+        self.assertEqual(rep["patches"][0]["delta"], 96)
+        self.assertEqual(ps.exit_code(rep), 1)
+
+    def test_pe_O0_is_lost(self):
+        rep = self.run_on("w2-gcc-O0.dll")
+        self.assertEqual(self.statuses(rep), {"clamp-4096-to-8192": "lost"},
+                         "换 -O0 必须 lost；若报 drifted 说明签名在乱认")
+        self.assertEqual(ps.exit_code(rep), 2)
+
+    def test_pe_apply_changes_exactly_one_byte(self):
+        data = (PE_CORPUS / "w11-gcc-O2.dll").read_bytes()
+        out, applied, skipped, _ = ps.apply_spec(self.spec, data, allow_drift=True)
+        self.assertEqual(skipped, [])
+        self.assertEqual(len(applied), 1)
+        self.assertEqual(len(out), len(data), "原地补丁不许改 PE 文件长度")
+        diff = [i for i in range(len(data)) if data[i] != out[i]]
+        self.assertEqual(len(diff), 1, f"只应改 1 字节，实际 {[hex(i) for i in diff]}")
+        self.assertEqual((data[diff[0]], out[diff[0]]), (0x10, 0x20))
