@@ -1,0 +1,17 @@
+{
+  "name": "minicheck-real-pe-x86_64",
+  "note": "语料为真实 Windows PE32+ (x86_64) DLL，mingw-w64 gcc 13.3 交叉编译。w1.1 = 同编译器同 -O2 只改 mc_sum 循环上限；w11 = 在 mc_parse_len 之前插入新函数，用真实代码移位验证重定位；w2 = 换 -O0。",
+  "target": {
+    "path": "w1-gcc-O2.dll",
+    "sha256": "f8de776648545c42400b45da446a79196cc15412657ff8fcb6c06c68aecf245b"
+  },
+  "patches": [
+    {
+      "id": "clamp-4096-to-8192",
+      "desc": "cmp $0x1000,%edx -> $0x2000（上限 4096->8192，x86 变长指令）",
+      "old": "81fa00100000",
+      "new": "81fa00200000",
+      "expect": 2452
+    }
+  ]
+}

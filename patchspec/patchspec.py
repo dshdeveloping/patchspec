@@ -115,6 +115,47 @@ def normalize_patch(p: dict) -> dict:
     return q
 
 
+# ---------- PE：RVA 与文件偏移是两套坐标，抄错在报告里看不出来 ----------
+def pe_sections(data: bytes):
+    """返回 [(va, vsize, rawptr, rawsize)]；不是 PE 返回 None。"""
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        return None
+    import struct
+    try:
+        pe = struct.unpack_from("<I", data, 0x3C)[0]
+        if data[pe:pe + 4] != b"PE\0\0":
+            return None
+        nsec = struct.unpack_from("<H", data, pe + 6)[0]
+        optsz = struct.unpack_from("<H", data, pe + 20)[0]
+        base = pe + 24 + optsz
+        out = []
+        for i in range(nsec):
+            o = base + i * 40
+            if o + 40 > len(data):
+                break
+            vsz, va, rsz, ptr = struct.unpack_from("<IIII", data, o + 8)
+            out.append((va, vsz, ptr, rsz))
+        return out or None
+    except struct.error:
+        return None
+
+
+def rva_to_file(data: bytes, secs, rva: int):
+    """把 RVA 换算成文件偏移；落不进任何节就返回 None。"""
+    for va, vsz, ptr, rsz in secs:
+        if va <= rva < va + max(vsz, rsz):
+            off = ptr + (rva - va)
+            return off if off < len(data) else None
+    return None
+
+
+def file_to_rva(secs, off: int):
+    for va, vsz, ptr, rsz in secs:
+        if ptr and ptr <= off < ptr + rsz:
+            return va + (off - ptr)
+    return None
+
+
 def check_patch(data: bytes, patch: dict) -> dict:
     p = normalize_patch(patch)
     expect = p.get("expect")
@@ -166,6 +207,31 @@ def check_patch(data: bytes, patch: dict) -> dict:
                     }
                     e["reason"] = ("old 字节不存在，但**反转后命中 %d 处**——先检查是不是字节序写反了"
                                    % len(rh))
+
+    # PE：RVA 与文件偏移是两套坐标。抄错之后 delta 会是个巨大的数，看着像"漂移"，
+    # 其实是坐标系错了——这种错在报告里和真漂移长得一模一样。
+    if e["status"] in (DRIFTED, LOST) and p.get("expect") is not None:
+        secs = pe_sections(data)
+        if secs:
+            exp, hit = p["expect"], e.get("offset")
+            if hit is not None and rva_to_file(data, secs, exp) == hit:
+                e["suspicion"] = {
+                    "kind": "rva-vs-file-offset",
+                    "rva": exp, "file_offset": hit,
+                    "msg": "expect 写的是 RVA（虚拟地址），不是文件偏移；"
+                           "该 RVA 换算成文件偏移正好是 0x%x。改 spec 的 expect 即可。" % hit,
+                }
+                e["reason"] = ("命中位置与 expect 对不上，但把 expect 当 RVA 换算后正好吻合"
+                               "——expect 应该写文件偏移 0x%x" % hit)
+            elif hit is None:
+                in_va = any(va <= exp < va + max(vsz, rsz) for va, vsz, ptr, rsz in secs)
+                if in_va and file_to_rva(secs, exp) is None:
+                    e["suspicion"] = {
+                        "kind": "expect-looks-like-rva",
+                        "rva": exp,
+                        "msg": "expect=0x%x 落在某个节的虚拟地址区间内，却不在任何节的文件偏移区间内；"
+                               "PE 上常见于从反汇编器抄了 RVA。请确认 spec 要的是文件偏移。" % exp,
+                    }
     return e
 
 
@@ -327,6 +393,8 @@ def render(rep: dict) -> str:
         elif p.get("reason"):
             line += " " + p["reason"]
         lines.append(line)
+        if p.get("suspicion"):
+            lines.append("      [?] " + p["suspicion"]["msg"])
     c = rep["counts"]
     lines.append("汇总: ok=%(ok)d drifted=%(drifted)d ambiguous=%(ambiguous)d "
                  "applied=%(applied)d lost=%(lost)d" % c)

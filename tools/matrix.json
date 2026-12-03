@@ -137,6 +137,60 @@
         },
         "rc": 1
       }
+    },
+    {
+      "name": "PE w1 基线 (mingw gcc -O2, Windows PE32+)",
+      "spec": "A-line/corpus/win/minicheck-pe.spec.json",
+      "target": "A-line/corpus/win/w1-gcc-O2.dll",
+      "ignore_hash": true,
+      "expect": {
+        "statuses": {
+          "clamp-4096-to-8192": "ok"
+        },
+        "deltas": {},
+        "rc": 0
+      }
+    },
+    {
+      "name": "PE w1.1 同编译器同 -O2，改源码一行",
+      "spec": "A-line/corpus/win/minicheck-pe.spec.json",
+      "target": "A-line/corpus/win/w1.1-gcc-O2.dll",
+      "ignore_hash": true,
+      "expect": {
+        "statuses": {
+          "clamp-4096-to-8192": "ok"
+        },
+        "deltas": {},
+        "rc": 0
+      }
+    },
+    {
+      "name": "PE w11 插入新函数导致真实移位（主打场景）",
+      "spec": "A-line/corpus/win/minicheck-pe.spec.json",
+      "target": "A-line/corpus/win/w11-gcc-O2.dll",
+      "ignore_hash": true,
+      "expect": {
+        "statuses": {
+          "clamp-4096-to-8192": "drifted"
+        },
+        "deltas": {
+          "clamp-4096-to-8192": 96
+        },
+        "rc": 1
+      }
+    },
+    {
+      "name": "PE w2 换 -O0（已知边界：签名失效）",
+      "spec": "A-line/corpus/win/minicheck-pe.spec.json",
+      "target": "A-line/corpus/win/w2-gcc-O0.dll",
+      "ignore_hash": true,
+      "expect": {
+        "statuses": {
+          "clamp-4096-to-8192": "lost"
+        },
+        "deltas": {},
+        "rc": 2
+      }
     }
   ]
 }

@@ -1,0 +1,28 @@
+{
+  "name": "minicheck-pe-x86_64",
+  "note": "真 PE32+ 语料（x86_64-w64-mingw32-gcc 13 产出）。补丁用 rva 定位：Windows 上人看到的是 VA/RVA，落地必须换算成文件偏移，这一步由 patchspec/pe.py 的节表完成。",
+  "target": {
+    "path": "pe-v1.dll",
+    "sha256": "448f65a4df8e98d1f313f34fcbb6ca85a712888929451ff0bf2b5c0b5cc32a63"
+  },
+  "patches": [
+    {
+      "id": "clamp-4096-to-8192-pe",
+      "desc": "cmp $0x1000,%edx -> $0x2000（上限 4096->8192）",
+      "rva": 5012,
+      "old": "81fa00100000",
+      "new": "81fa00200000",
+      "before": "85d2783e",
+      "after": "00007f30"
+    },
+    {
+      "id": "verify-minlen-8-to-4-pe",
+      "desc": "cmp $0x7,%edx -> $0x3（最小长度 8->4）",
+      "rva": 5090,
+      "old": "83fa07",
+      "new": "83fa03",
+      "before": "000031c0",
+      "after": "7e1e8b11"
+    }
+  ]
+}
