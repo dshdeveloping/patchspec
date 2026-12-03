@@ -2,6 +2,8 @@
 # Windows PE32+ 语料：用 mingw-w64 交叉编译出真 PE，不是合成字节。
 # 依赖：apt-get install -y gcc-mingw-w64-x86-64
 set -e
+# 确定性构建：链接器默认写入时间戳，每编一次字节都变，pin 的哈希必然失效；
+# -Wl,--no-insert-timestamp 去掉它之后连编两次字节完全一致。
 MINGW=x86_64-w64-mingw32-gcc
 
 cp ../minicheck.c       minicheck.c

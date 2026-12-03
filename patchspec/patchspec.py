@@ -95,6 +95,11 @@ def normalize_patch(p: dict) -> dict:
         raise SpecError("patch %r 缺 old/new" % p.get("id"))
     if "expect" not in q and "offset_hint" in p:
         q["expect"] = p["offset_hint"]
+    if q.get("rva") is not None:
+        try:
+            q["_rva"] = int(str(q["rva"]), 0)
+        except ValueError:
+            raise SpecError("patch %r: rva 不是整数: %r" % (p.get("id"), q["rva"]))
     ctx = p.get("context") or {}
     if q.get("before") is None:
         q["before"] = ctx.get("pre")
@@ -241,11 +246,47 @@ def target_meta(spec: dict) -> dict:
     return t if isinstance(t, dict) else {}
 
 
+def resolve_rva(spec: dict, data: bytes) -> list:
+    """把 spec 里的 rva 换算成文件偏移。
+
+    PE 的 RVA 与文件偏移差着一张节表，让人手算就是等着出错，所以 spec 可以直接写
+    rva。非 PE 目标上写 rva 必须报错——静默当成偏移用会打歪，而且报告里看不出来。
+    """
+    secs = None
+    parsed = False
+    out = []
+    for p in spec["patches"]:
+        if p.get("rva") is None:
+            out.append(p)
+            continue
+        rva = int(str(p["rva"]), 0) if not isinstance(p["rva"], int) else p["rva"]
+        if not parsed:
+            secs, parsed = pe_sections(data), True
+            if secs is None:
+                raise SpecError(
+                    "patch %s 用了 rva 字段，但目标不是 PE 文件（没有 PE 头）；"
+                    "非 PE 目标请直接写 expect（文件偏移）" % p.get("id"))
+        off = rva_to_file(data, secs, rva)
+        if off is None:
+            raise SpecError("patch %s 的 rva=0x%x 不落在任何节里，检查一下是不是抄错了"
+                            % (p.get("id"), rva))
+        q = dict(p)
+        q["expect"] = off          # 之后的判定全部走文件偏移
+        q["_rva"] = rva
+        out.append(q)
+    return out
+
+
 def run_check(spec: dict, data: bytes, ignore_hash: bool = False) -> dict:
     want = target_meta(spec).get("sha256") or spec.get("target_sha256")
     got = sha256(data)
     hash_ok = True if (ignore_hash or not want) else (want == got)
-    results = [check_patch(data, p) for p in spec["patches"]]
+    resolved = resolve_rva(spec, data)
+    results = [check_patch(data, p) for p in resolved]
+    for r, p in zip(results, resolved):
+        if p.get("_rva") is not None:
+            r["rva"] = p["_rva"]
+            r["file_offset"] = p["expect"]
     counts = {s: sum(1 for r in results if r["status"] == s)
               for s in (OK, DRIFTED, AMBIGUOUS, APPLIED, LOST)}
     rep = {"spec": spec.get("name"), "target_sha256": got,
@@ -385,6 +426,8 @@ def render(rep: dict) -> str:
             line += " 0x%-8x" % p["offset"]
         else:
             line += " %-10s" % "-"
+        if p.get("rva") is not None:
+            line += "  rva 0x%x -> file 0x%x" % (p["rva"], p.get("file_offset") or 0)
         if p["status"] == DRIFTED:
             line += " delta %+d" % p["delta"]
         elif p["status"] == AMBIGUOUS:
@@ -452,7 +495,11 @@ def main(argv=None) -> int:
         return 2
 
     if a.cmd == "check":
-        rep = run_check(spec, data, a.ignore_hash)
+        try:
+            rep = run_check(spec, data, a.ignore_hash)
+        except SpecError as e:
+            print("patchspec: %s" % e, file=sys.stderr)
+            return 2
         print(json.dumps(rep, ensure_ascii=False, indent=2) if a.json else render(rep))
         rc = exit_code(rep)
         if rep["gate_hit"]:
@@ -467,7 +514,11 @@ def main(argv=None) -> int:
                   % rep["patch_exit_code"], file=sys.stderr)
         return rc
 
-    out, applied, skipped, rep = apply_spec(spec, data, allow_drift=not a.strict)
+    try:
+        out, applied, skipped, rep = apply_spec(spec, data, allow_drift=not a.strict)
+    except SpecError as e:
+        print("patchspec: %s" % e, file=sys.stderr)
+        return 2
     if a.in_place:
         if not applied:
             print("没有可应用的补丁，目标未改动")

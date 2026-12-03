@@ -165,6 +165,7 @@ PYTHONPATH=patcheck/src python3 -m patcheck check mylib.spec.json --target mylib
 | `patcheck/` | CI 出口层，只做格式转换，**不含任何匹配逻辑**（有 CI 红线守着） |
 | `bytepin/` | 独立第二实现，用来对拍：两套引擎在同一夹具上必须给出同一判定 |
 | `A-line/corpus/` | 真实 aarch64 ELF 语料 + `build.sh`，本 README 里所有数字的来源 |
+| `A-line/corpus/win/` | 真实 x86-64 PE32+ 语料（mingw 交叉编译）+ `build.sh`，确定性构建 |
 | `tools/run_matrix.py` | 把语料 × 期望判定当回归测试跑，`make matrix` |
 
 ## 开发
@@ -176,8 +177,21 @@ python3 tools/run_matrix.py --update   # 确认新结果正确后才用
 
 ## 状态
 
-内核（v0.2）与真实语料已跑通；出口层 JUnit/SARIF 语义已由 16 个测试固定住。
-**未验证**：x86 / PE 语料、几 MB 以上二进制的性能。
+内核（v0.2）与真实语料已跑通；出口层 JUnit/SARIF 语义已由测试固定住。
+
+**跨架构已验证到 x86-64 PE**（Windows DLL，mingw-w64 交叉编译，非合成字节）：
+
+| 语料 | 形态 | 判定 |
+|---|---|---|
+| `w1` | 基线 `-O2` | `ok` @ `0x994` |
+| `w1.1` | 同编译器同 `-O2`，只改源码一行 | `ok` @ `0x994`（没有误报漂移） |
+| `w11` | 在目标函数前插入新函数，代码真实后移 | `drifted` @ `0x9f4`，**delta +96**，可回写 |
+| `w2` | 换 `-O0` | `lost`（签名失效，不是漂移） |
+
+PE 语料可复现：`build.sh` 的链接命令带 `-Wl,--no-insert-timestamp`，去掉链接器时间戳，
+连编两次字节完全一致（`w1` = `12d56be6…`）。整文件 sha256 已 pin 进单测，改语料会立刻红。
+
+**仍未验证**：几 MB 以上二进制的性能。
 
 （2 字节短签名的误匹配率已量化，不再列为未验证：同文件随机抽样 3,000 个 2 字节串，
 恰好命中一处的比例 0.7%，`ok` 对 2 字节签名无信息量 —— 已写进「真实边界」一节。）
