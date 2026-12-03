@@ -221,6 +221,16 @@ class T(unittest.TestCase):
         self.assertEqual(out, data, "文件必须一字节未变")
         self.assertIn("bo", [x[0] for x in skipped])
 
+    # --- 短签名：warn 是实测兜出来的底线，不是保守 ---
+    def test_lint_warns_2byte_signature_without_context(self):
+        # 2 字节签名报 ok 不携带信息：同文件随机 2 字节串恰好命中一处的概率仅 0.7%
+        short = {"name": "s", "target": {"sha256": ""}, "patches": [
+            {"id": "s1", "expect": 1460, "old": "3f04", "new": "3f08"}]}
+        probs = ps.lint_spec(short)
+        self.assertTrue(any(p["level"] == "warn" and "2 字节" in p["msg"] for p in probs), probs)
+        # warn 不是 error：不拦执行，但绝不能静默
+        self.assertEqual(ps.lint_errors(probs), [])
+
     def test_lint_flags_byte_order_typo(self):
         typo = {"name": "t", "target": {"sha256": ""}, "patches": [
             {"id": "t1", "expect": 0, "old": "52 80 00 00", "new": "00 00 80 52"}]}
