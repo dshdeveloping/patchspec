@@ -2,8 +2,11 @@
 # Windows PE32+ 语料：用 mingw-w64 交叉编译出真 PE，不是合成字节。
 # 依赖：apt-get install -y gcc-mingw-w64-x86-64
 set -e
-# 确定性构建：链接器默认写入时间戳，每编一次字节都变，pin 的哈希必然失效；
-# -Wl,--no-insert-timestamp 去掉它之后连编两次字节完全一致。
+# 可复现构建，两个条件缺一不可（实测）：
+#   1) -Wl,--no-insert-timestamp   去掉链接时间戳
+#   2) -Wl,--image-base,0x180000000 固定首选镜像基址
+# 只做 1) 不够：两次编译仍差 998 字节，乱源就是链接器给每份产物随机挑的镜像基址。
+# 两个都做、且输出文件名相同，连编两次字节完全一致（已实测 0 字节差异）。
 MINGW=x86_64-w64-mingw32-gcc
 
 cp ../minicheck.c       minicheck.c
@@ -30,7 +33,7 @@ int mc_preflight(const unsigned char *b, int n) {
 Path("m_w11.c").write_text(src.replace("#include <string.h>", ins + "#include <string.h>", 1))
 PY
 
-$MINGW -O2 -shared -Wl,--no-insert-timestamp -o w1-gcc-O2.dll    minicheck.c
-$MINGW -O2 -shared -Wl,--no-insert-timestamp -o w1.1-gcc-O2.dll  m_v1_1.c
-$MINGW -O2 -shared -Wl,--no-insert-timestamp -o w11-gcc-O2.dll   m_w11.c
-$MINGW -O0 -shared -Wl,--no-insert-timestamp -o w2-gcc-O0.dll    minicheck.c
+$MINGW -O2 -shared -Wl,--no-insert-timestamp,--image-base,0x180000000 -o w1-gcc-O2.dll    minicheck.c
+$MINGW -O2 -shared -Wl,--no-insert-timestamp,--image-base,0x180000000 -o w1.1-gcc-O2.dll  m_v1_1.c
+$MINGW -O2 -shared -Wl,--no-insert-timestamp,--image-base,0x180000000 -o w11-gcc-O2.dll   m_w11.c
+$MINGW -O0 -shared -Wl,--no-insert-timestamp,--image-base,0x180000000 -o w2-gcc-O0.dll    minicheck.c

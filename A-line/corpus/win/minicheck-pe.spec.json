@@ -3,7 +3,7 @@
   "note": "语料为真实 Windows PE32+ (x86_64) DLL，mingw-w64 gcc 13.3 交叉编译。w1.1 = 同编译器同 -O2 只改 mc_sum 循环上限；w11 = 在 mc_parse_len 之前插入新函数，用真实代码移位验证重定位；w2 = 换 -O0。",
   "target": {
     "path": "w1-gcc-O2.dll",
-    "sha256": "12d56be6a4a5f8aafbf1bc0f0d4a47a587268f627cd42186866be82e89f442db"
+    "sha256": "e6b853e248701003398cef555a09d0f5eaaa1c6640f24d200870e40d36210f5a"
   },
   "patches": [
     {
