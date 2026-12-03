@@ -12,3 +12,4 @@ HANDOFF*.md
 HANDOFF-A线.md
 proposals/
 examples/
+*.egg-info/

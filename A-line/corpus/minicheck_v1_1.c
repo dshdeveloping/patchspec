@@ -5,7 +5,7 @@
 
 int mc_parse_len(const unsigned char *b, int n) {
     if (n < 0) return -1;
-    if (n > 4096) return -2;          /* 上限：典型被补丁的目标 */
+    if (n > 8192) return -2;          /* 上限：典型被补丁的目标 */
     int i = 0;
     for (; i < n; i++) if (b[i] == 0xff) return -3;
     return i;
@@ -21,6 +21,6 @@ int mc_verify(const unsigned char *b, int n) {
 
 int mc_sum(const unsigned char *b, int n) {
     int s = 0, i = 0;
-    while (i < n && i < 48) s += b[i++];
+    while (i < n && i < 64) s += b[i++];
     return s;
 }
