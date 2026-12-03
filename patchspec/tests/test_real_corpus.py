@@ -29,7 +29,8 @@ SHA = {
 
 
 def have_corpus():
-    return SPEC.exists() and all((CORPUS / n).exists() for n in SHA)
+    return SPEC.exists() and all((CORPUS / n).exists()
+                                   for n in list(SHA) + ["v1.1-gcc-O2.so"])
 
 
 @unittest.skipUnless(have_corpus(), "真实语料缺失（需在 A-line/corpus 跑 build.sh）")
@@ -56,6 +57,12 @@ class RealElfCorpus(unittest.TestCase):
         for name, want in SHA.items():
             got = hashlib.sha256((CORPUS / name).read_bytes()).hexdigest()
             self.assertEqual(got, want, f"{name} 被改过，实测矩阵全部失效")
+
+    # ---- 0b. 「改了一行源码」的语料不能是基线复制品 ----
+    def test_v11_is_not_a_copy_of_v1(self):
+        a = (CORPUS / "v1-gcc-O2.so").read_bytes()
+        b = (CORPUS / "v1.1-gcc-O2.so").read_bytes()
+        self.assertNotEqual(a, b, "v1.1 与 v1 字节完全相同：矩阵里那条用例等于假绿")
 
     # ---- 1. 基线：偏移精确命中，退出码 0 ----
     def test_v1_baseline_all_ok(self):
