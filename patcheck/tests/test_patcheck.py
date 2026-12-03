@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import os as _os
 import unittest
 from pathlib import Path
 
@@ -320,6 +321,23 @@ class RvaAnnotation(unittest.TestCase):
         self.assertEqual([r["status"] for r in rep2["patches"]],
                          [r["status"] for r in rep["patches"]], "标 RVA 不许改判定")
 
+    def test_junit_parent_dir_created(self):
+        """报告目录不存在时必须自己建，不能静默不写。
+
+        这条是 CI 里真实踩过的坑：`out/` 没被创建，`--junit` 什么都没写也不报错，
+        下一步去读一个不存在的文件才炸——错误被推到了离原因最远的地方。
+        """
+        import subprocess, tempfile, sys as _sys
+        from pathlib import Path as _P
+        with tempfile.TemporaryDirectory() as td:
+            dest = _P(td) / "deep" / "nested" / "junit.xml"
+            r = subprocess.run(
+                [_sys.executable, "-m", "patcheck", "check", str(SPEC),
+                 "--target", str(V1), "--ignore-hash", "--junit", str(dest)],
+                cwd=str(ROOT), capture_output=True, text=True,
+                env={**_os.environ, "PYTHONPATH": str(ROOT / "src")})
+            self.assertTrue(dest.is_file(), f"报告没落盘；stderr={r.stderr[-300:]}")
+            self.assertGreater(dest.stat().st_size, 0)
 
 
 if __name__ == "__main__":

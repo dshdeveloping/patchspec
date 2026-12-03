@@ -50,13 +50,21 @@ def cmd_check(a) -> int:
             print(tail, file=sys.stderr)
         else:
             print(tail)
-    if a.junit:
-        Path(a.junit).write_text(report.junit(rep, sp.name, rc), encoding="utf-8")
-        print(f"junit  -> {a.junit}")
-    if a.sarif:
-        Path(a.sarif).write_text(
-            report.sarif(rep, sp.name, str(sp.path), str(tpath)), encoding="utf-8")
-        print(f"sarif  -> {a.sarif}")
+    # 报告路径的父目录不存在时，create 一次；不能静默跳过——
+    # 静默不写报告会让 CI 的下一步读到旧文件或直接崩，而这一层存在的意义就是不让失败被吞。
+    for attr, render in (("junit", lambda: report.junit(rep, sp.name, rc)),
+                         ("sarif", lambda: report.sarif(rep, sp.name, str(sp.path), str(tpath)))):
+        dest = getattr(a, attr)
+        if not dest:
+            continue
+        out_path = Path(dest)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        body = render()
+        out_path.write_text(body, encoding="utf-8")
+        if not out_path.is_file() or out_path.stat().st_size == 0:
+            print(f"patchspec-ci: {attr} 报告没写成功: {dest}", file=sys.stderr)
+            return 2
+        print(f"{attr:<6} -> {dest}  ({out_path.stat().st_size} 字节)")
     if a.github:
         gh = report.github(rep)
         if gh:
